@@ -37,7 +37,17 @@ class OverleafGitClient {
     this.projectId = projectId;
     this.gitToken = gitToken;
     this.repoPath = path.join(os.tmpdir(), `overleaf-${projectId}`);
-    this.gitUrl = `https://git.overleaf.com/${projectId}`;
+    this.gitUrl = `https://git@git.overleaf.com/${projectId}`;
+    this.gitEnv = {
+      ...process.env,
+      OVERLEAF_GIT_TOKEN: gitToken,
+      GIT_TERMINAL_PROMPT: '0',
+    };
+    this.credentialHelper = '!f() { echo username=git; echo password=$OVERLEAF_GIT_TOKEN; }; f';
+  }
+
+  gitCommand(args) {
+    return `git -c credential.helper='${this.credentialHelper}' ${args}`;
   }
 
   async cloneOrPull() {
@@ -45,14 +55,15 @@ class OverleafGitClient {
       // Check if repo exists
       await exec(`test -d "${this.repoPath}/.git"`);
       // Pull latest changes
-      const { stdout } = await exec(`cd "${this.repoPath}" && git pull`, {
-        env: { ...process.env, GIT_ASKPASS: 'echo', GIT_PASSWORD: this.gitToken }
+      const { stdout } = await exec(`cd "${this.repoPath}" && ${this.gitCommand('pull')}`, {
+        env: this.gitEnv
       });
       return stdout;
     } catch {
-      // Clone repo - Overleaf requires format: https://git:TOKEN@git.overleaf.com/PROJECT_ID
+      // Overleaf uses username "git"; authentication tokens are supplied as the password.
       const { stdout } = await exec(
-        `git clone https://git:${this.gitToken}@git.overleaf.com/${this.projectId} "${this.repoPath}"`
+        `${this.gitCommand(`clone "${this.gitUrl}" "${this.repoPath}"`)}`,
+        { env: this.gitEnv }
       );
       return stdout;
     }
